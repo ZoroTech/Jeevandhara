@@ -10,6 +10,7 @@ import '../../services/weather_service.dart';
 import '../../services/ai_service.dart';
 import '../../services/market_data_service.dart';
 import '../../services/soil_data_service.dart';
+import '../../services/soil_ph_service.dart';
 import '../../localization/app_localizations.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -47,6 +48,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Map<String, double>? _soilData;
   bool _isLoadingSoil = true;
+  PhSource _phSource = PhSource.manual;
+  DateTime? _phFetchedAt;
 
   @override
   void initState() {
@@ -85,9 +88,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return;
       }
       final data = await SoilDataService.getSoilData(userId: user.uid);
+      final phSourceName = await SoilDataService.getPhSourceName(
+        userId: user.uid,
+      );
+      final phFetchedAt = await SoilDataService.getPhFetchedAt(
+        userId: user.uid,
+      );
       if (mounted) {
         setState(() {
           _soilData = data;
+          _phSource = PhSource.fromName(phSourceName);
+          _phFetchedAt = phFetchedAt;
           _isLoadingSoil = false;
         });
       }
@@ -1350,31 +1361,40 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ph != null && ph >= 6.0 && ph <= 7.5
                       ? localization.getText('optimal')
                       : localization.getText('home_saved_status'),
+                  _phFootnote(localization),
                 ),
                 (
                   localization.getText('nitrogen'),
                   n != null ? n.toStringAsFixed(0) : '--',
                   localization.getText('home_saved_status'),
+                  null,
                 ),
                 (
                   localization.getText('home_phosphorus'),
                   p != null ? p.toStringAsFixed(0) : '--',
                   localization.getText('home_saved_status'),
+                  null,
                 ),
                 (
                   localization.getText('home_potassium'),
                   k != null ? k.toStringAsFixed(0) : '--',
                   localization.getText('home_saved_status'),
+                  null,
                 ),
               ];
               return Wrap(
                 spacing: spacing,
                 runSpacing: spacing,
                 children: [
-                  for (final (title, value, status) in parameters)
+                  for (final (title, value, status, footnote) in parameters)
                     SizedBox(
                       width: itemWidth,
-                      child: _buildSoilParameter(title, value, status),
+                      child: _buildSoilParameter(
+                        title,
+                        value,
+                        status,
+                        footnote,
+                      ),
                     ),
                 ],
               );
@@ -1385,7 +1405,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildSoilParameter(String title, String value, String status) {
+  /// Where the displayed pH value came from, with the fetch time when
+  /// known. Null when there is no saved pH value to describe.
+  String? _phFootnote(AppLocalizations localization) {
+    if (_soilData == null || _soilData!['ph'] == null) return null;
+    final sourceLabel = switch (_phSource) {
+      PhSource.online => localization.getText('ph_source_online'),
+      PhSource.sensor => localization.getText('ph_source_sensor'),
+      PhSource.manual => localization.getText('ph_source_manual'),
+    };
+    final fetchedAt = _phFetchedAt;
+    if (fetchedAt == null) return sourceLabel;
+    return '$sourceLabel · ${localization.getText('ph_fetched')} '
+        '${SoilPhService.formatFetchedAt(fetchedAt)}';
+  }
+
+  Widget _buildSoilParameter(
+    String title,
+    String value,
+    String status, [
+    String? footnote,
+  ]) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1428,6 +1468,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+          if (footnote != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              footnote,
+              style: GoogleFonts.inter(
+                fontSize: 10,
+                height: 1.25,
+                color: const Color(0xFF6B8F3E),
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );

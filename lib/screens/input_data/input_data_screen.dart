@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/soil_data_service.dart';
+import '../../services/soil_ph_service.dart';
 
 class InputDataScreen extends StatefulWidget {
   const InputDataScreen({super.key});
@@ -34,6 +35,13 @@ class _InputDataScreenState extends State<InputDataScreen>
 
   bool _isLoading = false;
   bool _useSliders = false;
+  bool _isFetchingPh = false;
+
+  // Where the current pH value came from. Manual edits reset this to
+  // manual; a successful online fetch sets it to online.
+  PhSource _phSource = PhSource.manual;
+  DateTime? _phFetchedAt;
+  String? _phLocationName;
 
   // Value ranges for sliders
   double _phValue = 6.5;
@@ -86,6 +94,11 @@ class _InputDataScreenState extends State<InputDataScreen>
       _nitrogenValue = data['nitrogen'] ?? _nitrogenValue;
       _phosphorusValue = data['phosphorus'] ?? _phosphorusValue;
       _potassiumValue = data['potassium'] ?? _potassiumValue;
+      _phSource = PhSource.fromName(
+        await SoilDataService.getPhSourceName(userId: user.uid),
+      );
+      _phFetchedAt = await SoilDataService.getPhFetchedAt(userId: user.uid);
+      _phLocationName = await SoilDataService.getPhLocation(userId: user.uid);
       setState(_syncControllersWithSliders);
     } catch (e) {
       if (!mounted) return;
@@ -358,6 +371,11 @@ class _InputDataScreenState extends State<InputDataScreen>
                                     (value) {
                                       setState(() {
                                         _phValue = value;
+                                        // Hand-editing the value overrides
+                                        // any fetched online pH.
+                                        _phSource = PhSource.manual;
+                                        _phFetchedAt = null;
+                                        _phLocationName = null;
                                       });
                                     },
                                   ),
@@ -366,6 +384,9 @@ class _InputDataScreenState extends State<InputDataScreen>
                             );
                           },
                         ),
+
+                        const SizedBox(height: 12),
+                        _buildOnlinePhSection(),
 
                         const SizedBox(height: 20),
 
@@ -963,6 +984,14 @@ class _InputDataScreenState extends State<InputDataScreen>
         throw StateError('You must be signed in to save soil data.');
       }
       await SoilDataService.saveSoilData(soilData, userId: user.uid);
+      // Remember where the pH value came from. For a manual entry the
+      // save time is the meaningful "last updated" time.
+      await SoilDataService.savePhMetadata(
+        userId: user.uid,
+        source: _phSource.name,
+        fetchedAt: _phFetchedAt ?? DateTime.now(),
+        locationName: _phLocationName,
+      );
 
       // Show success message
       if (mounted) {
@@ -1037,6 +1066,175 @@ class _InputDataScreenState extends State<InputDataScreen>
         });
       }
     }
+  }
+
+  /// Fetches the online soil pH for the device location and fills the pH
+  /// field. Only runs when the user taps the button — never on start.
+  Future<void> _fetchOnlinePh() async {
+    if (_isFetchingPh) return;
+    setState(() {
+      _isFetchingPh = true;
+    });
+    try {
+      final result = await SoilPhService().fetchOnlinePh();
+      if (!mounted) return;
+      final localizations = AppLocalizations.of(context)!;
+      final reading = result.reading;
+      if (reading != null) {
+        setState(() {
+          _phValue = reading.value;
+          _phController.text = reading.value.toStringAsFixed(1);
+          _phSource = PhSource.online;
+          _phFetchedAt = reading.fetchedAt;
+          _phLocationName = reading.locationName;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(localizations.getText('ph_fetch_success')),
+            backgroundColor: const Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+      // No fresh reading: fall back to the last fetched value when we
+      // have one, and say so.
+      final cached = result.cachedReading;
+      if (cached != null) {
+        setState(() {
+          _phValue = cached.value;
+          _phController.text = cached.value.toStringAsFixed(1);
+          _phSource = PhSource.online;
+          _phFetchedAt = cached.fetchedAt;
+          _phLocationName = cached.locationName;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(localizations.getText('ph_cached_fallback')),
+            backgroundColor: Colors.orange[800],
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+      final messageKey = switch (result.failure) {
+        SoilPhFetchFailure.noData => 'ph_no_data_here',
+        SoilPhFetchFailure.noLocation => 'ph_location_unavailable',
+        _ => 'ph_fetch_failed',
+      };
+      _showErrorSnackBar(localizations.getText(messageKey));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isFetchingPh = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildOnlinePhSection() {
+    final localizations = AppLocalizations.of(context)!;
+    final isOnline = _phSource == PhSource.online && _phFetchedAt != null;
+    final isSensor = _phSource == PhSource.sensor && _phFetchedAt != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _isFetchingPh ? null : _fetchOnlinePh,
+                icon: _isFetchingPh
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_download_outlined, size: 16),
+                label: Text(
+                  _isFetchingPh
+                      ? localizations.getText('ph_fetching')
+                      : localizations.getText('ph_fetch_online'),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF10B981),
+                  side: BorderSide(
+                    color: const Color(0xFF10B981).withOpacity(0.5),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (isOnline || isSensor) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withOpacity(0.08),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: const Color(0xFF10B981).withOpacity(0.25),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.check_circle,
+                  size: 14,
+                  color: Color(0xFF10B981),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _phSourceChipText(localizations),
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF065F46),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (isOnline) ...[
+          const SizedBox(height: 6),
+          Text(
+            localizations.getText('ph_online_estimate_note'),
+            style: GoogleFonts.inter(
+              fontSize: 10,
+              color: const Color(0xFF6B7280),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _phSourceChipText(AppLocalizations localizations) {
+    final sourceLabel = _phSource == PhSource.sensor
+        ? localizations.getText('ph_source_sensor')
+        : localizations.getText('ph_source_online');
+    final fetched = _phFetchedAt == null
+        ? ''
+        : ' · ${localizations.getText('ph_fetched')} '
+              '${SoilPhService.formatFetchedAt(_phFetchedAt!)}';
+    if (_phSource == PhSource.sensor) return '$sourceLabel$fetched';
+    return '$sourceLabel · ISRIC SoilGrids 2.0$fetched';
   }
 
   Widget _buildAutomaticWeatherRow(IconData icon, String label) {

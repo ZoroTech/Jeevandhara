@@ -28,6 +28,10 @@ class SoilDataService {
   static String _soilDataKey(String userId) => 'soil_data_$userId';
   static String _lastUpdatedKey(String userId) =>
       'soil_data_last_updated_$userId';
+  static String _phSourceKey(String userId) => 'soil_ph_source_$userId';
+  static String _phFetchedAtKey(String userId) =>
+      'soil_ph_fetched_at_$userId';
+  static String _phLocationKey(String userId) => 'soil_ph_location_$userId';
 
   // Save soil data
   static Future<void> saveSoilData(
@@ -96,6 +100,86 @@ class SoilDataService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_soilDataKey(userId));
     await prefs.remove(_lastUpdatedKey(userId));
+    await prefs.remove(_phSourceKey(userId));
+    await prefs.remove(_phFetchedAtKey(userId));
+    await prefs.remove(_phLocationKey(userId));
+  }
+
+  /// Stores where the saved pH value came from: 'online', 'sensor' or
+  /// 'manual'. Saved data from before this was tracked has no source and
+  /// reads back as manual.
+  static Future<void> savePhMetadata({
+    required String userId,
+    required String source,
+    DateTime? fetchedAt,
+    String? locationName,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_phSourceKey(userId), source);
+    if (fetchedAt != null) {
+      await prefs.setString(
+        _phFetchedAtKey(userId),
+        fetchedAt.toIso8601String(),
+      );
+    } else {
+      await prefs.remove(_phFetchedAtKey(userId));
+    }
+    if (locationName != null && locationName.isNotEmpty) {
+      await prefs.setString(_phLocationKey(userId), locationName);
+    } else {
+      await prefs.remove(_phLocationKey(userId));
+    }
+  }
+
+  /// The stored pH source name ('online', 'sensor' or 'manual'), or null
+  /// for data saved before source tracking.
+  static Future<String?> getPhSourceName({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_phSourceKey(userId));
+  }
+
+  /// When the saved pH value was fetched (online/sensor) or saved
+  /// (manual), or null when unknown.
+  static Future<DateTime?> getPhFetchedAt({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dateString = prefs.getString(_phFetchedAtKey(userId));
+
+    if (dateString != null) {
+      try {
+        return DateTime.parse(dateString);
+      } on FormatException {
+        return null;
+      }
+    }
+
+    return null;
+  }
+
+  /// The place name stored with an online pH fetch, or null.
+  static Future<String?> getPhLocation({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_phLocationKey(userId));
+  }
+
+  /// Updates only the stored pH value, keeping the other soil values.
+  /// Used by the pH sensor seam so a sensor reading can replace the pH
+  /// without re-entering N/P/K.
+  static Future<void> savePhValue(
+    double value, {
+    required String userId,
+  }) async {
+    final range = _ranges['ph']!;
+    if (!value.isFinite || value < range[0] || value > range[1]) {
+      throw ArgumentError('ph must be between ${range[0]} and ${range[1]}.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getSoilData(userId: userId) ?? <String, double>{};
+    final updated = Map<String, double>.from(existing)..['ph'] = value;
+    await prefs.setString(_soilDataKey(userId), json.encode(updated));
+    await prefs.setString(
+      _lastUpdatedKey(userId),
+      DateTime.now().toIso8601String(),
+    );
   }
 
   // Check if data is recent (within last 30 days)

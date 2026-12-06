@@ -99,6 +99,23 @@ class _AppLocalizationsDelegate
         'input_ph_required': 'Enter a soil pH value.',
         'input_ph_numeric': 'Enter a number between 4.0 and 9.0.',
         'input_ph_range': 'Soil pH must be between 4.0 and 9.0.',
+        'ph_fetch_online': 'Fetch online pH',
+        'ph_fetching': 'Fetching pH...',
+        'ph_source_online': 'Online',
+        'ph_source_sensor': 'Sensor',
+        'ph_source_manual': 'Manual',
+        'ph_fetched': 'fetched',
+        'ph_fetch_success': 'Online pH updated.',
+        'ph_cached_fallback':
+            'Showing last fetched pH value (offline).',
+        'ph_no_data_here':
+            'No soil pH data for this location. Try a nearby farm area.',
+        'ph_location_unavailable':
+            'Location unavailable. Enable location to fetch online pH.',
+        'ph_fetch_failed':
+            'Could not fetch online pH. Check your connection and try again.',
+        'ph_online_estimate_note':
+            '250m modelled estimate from ISRIC SoilGrids 2.0 — not a lab measurement of your soil.',
         'input_parameter_required': 'Enter a {parameter} level.',
         'input_nutrient_numeric': 'Enter a number from 0 to 100.',
         'input_parameter_range': '{parameter} must be between 0 and 100%.',
@@ -341,6 +358,23 @@ class _AppLocalizationsDelegate
         'input_ph_required': 'मिट्टी का pH मान दर्ज करें।',
         'input_ph_numeric': '4.0 से 9.0 के बीच की संख्या दर्ज करें।',
         'input_ph_range': 'मिट्टी का pH 4.0 से 9.0 के बीच होना चाहिए।',
+        'ph_fetch_online': 'ऑनलाइन pH लाएँ',
+        'ph_fetching': 'pH लाया जा रहा है...',
+        'ph_source_online': 'ऑनलाइन',
+        'ph_source_sensor': 'सेंसर',
+        'ph_source_manual': 'मैन्युअल',
+        'ph_fetched': 'लाया गया',
+        'ph_fetch_success': 'ऑनलाइन pH अपडेट हो गया।',
+        'ph_cached_fallback':
+            'पिछला लाया गया pH मान दिखाया जा रहा है (ऑफ़लाइन)।',
+        'ph_no_data_here':
+            'इस स्थान के लिए मिट्टी pH डेटा नहीं है। पास का खेत आज़माएँ।',
+        'ph_location_unavailable':
+            'स्थान उपलब्ध नहीं है। ऑनलाइन pH के लिए लोकेशन चालू करें।',
+        'ph_fetch_failed':
+            'ऑनलाइन pH नहीं लाया जा सका। कनेक्शन जाँचें और फिर प्रयास करें।',
+        'ph_online_estimate_note':
+            'ISRIC SoilGrids 2.0 से 250 मी. मॉडल अनुमान — आपकी मिट्टी की लैब माप नहीं।',
         'input_parameter_required': '{parameter} का स्तर दर्ज करें।',
         'input_nutrient_numeric': '0 से 100 तक की संख्या दर्ज करें।',
         'input_parameter_range': '{parameter} 0 से 100% के बीच होना चाहिए।',
@@ -582,6 +616,23 @@ class _AppLocalizationsDelegate
         'input_ph_required': 'मातीचा pH मूल्य नोंदवा.',
         'input_ph_numeric': '4.0 ते 9.0 मधील संख्या नोंदवा.',
         'input_ph_range': 'मातीचा pH 4.0 ते 9.0 दरम्यान असणे आवश्यक आहे.',
+        'ph_fetch_online': 'ऑनलाईन pH मिळवा',
+        'ph_fetching': 'pH आणत आहे...',
+        'ph_source_online': 'ऑनलाईन',
+        'ph_source_sensor': 'सेन्सर',
+        'ph_source_manual': 'मॅन्युअल',
+        'ph_fetched': 'आणले',
+        'ph_fetch_success': 'ऑनलाईन pH अपडेट झाला.',
+        'ph_cached_fallback':
+            'शेवटचे आणलेले pH मूल्य दाखवत आहे (ऑफलाईन).',
+        'ph_no_data_here':
+            'या ठिकाणासाठी मातीचा pH डेटा नाही. जवळचे शेत वापरून पहा.',
+        'ph_location_unavailable':
+            'स्थान उपलब्ध नाही. ऑनलाईन pH साठी लोकेशन चालू करा.',
+        'ph_fetch_failed':
+            'ऑनलाईन pH आणता आला नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.',
+        'ph_online_estimate_note':
+            'ISRIC SoilGrids 2.0 कडून 250 मी. मॉडेल अंदाज — तुमच्या मातीचे लॅब मापन नाही.',
         'input_parameter_required': '{parameter} ची पातळी नोंदवा.',
         'input_nutrient_numeric': '0 ते 100 मधील संख्या नोंदवा.',
         'input_parameter_range':
