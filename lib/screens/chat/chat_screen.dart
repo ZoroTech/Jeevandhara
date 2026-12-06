@@ -1376,7 +1376,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildAttachmentOption(
-    IconData icon,
+    FaIconData icon,
     String title,
     String subtitle,
     VoidCallback onTap,

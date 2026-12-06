@@ -1093,7 +1093,17 @@ class _AdviceScreenState extends State<AdviceScreen>
             ),
             child: Row(
               children: [
-                Icon(crop['icon'], color: crop['color'], size: 16),
+                crop['icon'] is FaIconData
+                    ? FaIcon(
+                        crop['icon'] as FaIconData,
+                        color: crop['color'],
+                        size: 16,
+                      )
+                    : Icon(
+                        crop['icon'] as IconData,
+                        color: crop['color'],
+                        size: 16,
+                      ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
