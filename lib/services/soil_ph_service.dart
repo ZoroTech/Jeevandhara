@@ -163,32 +163,24 @@ class SoilPhReading {
 enum SoilPhFetchFailure { noLocation, noData, networkError }
 
 /// The outcome of an online pH fetch. [reading] is set on success;
-/// otherwise [failure] says why, and [cachedReading] holds the last
-/// successfully fetched value when one exists.
+/// otherwise [failure] says why. Failed fetches never carry a previous
+/// reading, because it may belong to a different location.
 class OnlinePhResult {
   final SoilPhReading? reading;
   final SoilPhFetchFailure? failure;
-  final SoilPhReading? cachedReading;
 
-  const OnlinePhResult._({this.reading, this.failure, this.cachedReading});
+  const OnlinePhResult._({this.reading, this.failure});
 
   const OnlinePhResult.success(SoilPhReading reading)
     : this._(reading: reading);
 
-  const OnlinePhResult.noLocation([SoilPhReading? cached])
-    : this._(
-        failure: SoilPhFetchFailure.noLocation,
-        cachedReading: cached,
-      );
+  const OnlinePhResult.noLocation()
+    : this._(failure: SoilPhFetchFailure.noLocation);
 
-  const OnlinePhResult.noData([SoilPhReading? cached])
-    : this._(failure: SoilPhFetchFailure.noData, cachedReading: cached);
+  const OnlinePhResult.noData() : this._(failure: SoilPhFetchFailure.noData);
 
-  const OnlinePhResult.networkError([SoilPhReading? cached])
-    : this._(
-        failure: SoilPhFetchFailure.networkError,
-        cachedReading: cached,
-      );
+  const OnlinePhResult.networkError()
+    : this._(failure: SoilPhFetchFailure.networkError);
 
   bool get isSuccess => reading != null;
 }
@@ -243,10 +235,14 @@ class SoilPhService {
   /// Fetches the SoilGrids pH (0-5 cm) for the device location.
   Future<OnlinePhResult> fetchOnlinePh() async {
     developer.log('[SOIL_PH] fetch started', name: 'SoilPh');
-    final position = await WeatherService().getCurrentLocation();
+    // A location-specific soil query must never silently reuse the last GPS
+    // point. That can make a previous pH appear to belong to a new location.
+    final position = await WeatherService().getCurrentLocation(
+      allowCached: false,
+    );
     if (position == null) {
       developer.log('[SOIL_PH] no location available', name: 'SoilPh');
-      return OnlinePhResult.noLocation(await getCachedReading());
+      return const OnlinePhResult.noLocation();
     }
     final latitude = position.latitude;
     final longitude = position.longitude;
@@ -259,29 +255,25 @@ class SoilPhService {
         'value': 'mean',
       },
     );
+    developer.log('[SOIL_PH] request URI: $uri', name: 'SoilPh');
     try {
-      final response = await http
-          .get(uri)
-          .timeout(const Duration(seconds: 30));
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
       developer.log(
         '[SOIL_PH] HTTP status: ${response.statusCode}',
         name: 'SoilPh',
       );
       if (response.statusCode != 200) {
-        return OnlinePhResult.networkError(await getCachedReading());
+        return const OnlinePhResult.networkError();
       }
       final body = jsonDecode(response.body);
       if (body is! Map<String, dynamic>) {
-        return OnlinePhResult.networkError(await getCachedReading());
+        return const OnlinePhResult.networkError();
       }
       final value = SoilPhReading.parseMeanPh(body);
       if (value == null || value < 4 || value > 9) {
         // Null mean: SoilGrids masks this pixel (city, water, ...).
-        developer.log(
-          '[SOIL_PH] no pH data for this location',
-          name: 'SoilPh',
-        );
-        return OnlinePhResult.noData(await getCachedReading());
+        developer.log('[SOIL_PH] no pH data for this location', name: 'SoilPh');
+        return const OnlinePhResult.noData();
       }
       // Best effort: the uncertainty is a second call and must never
       // fail the fetch.
@@ -296,9 +288,7 @@ class SoilPhService {
         fetchedAt: DateTime.now(),
         latitude: latitude,
         longitude: longitude,
-        locationName: locationName == 'Unknown Location'
-            ? null
-            : locationName,
+        locationName: locationName == 'Unknown Location' ? null : locationName,
         uncertainty: uncertainty,
         depthLabel: SoilPhReading.parseDepthLabel(body),
       );
@@ -310,7 +300,7 @@ class SoilPhService {
       return OnlinePhResult.success(reading);
     } catch (e) {
       developer.log('[SOIL_PH] fetch error', error: e, name: 'SoilPh');
-      return OnlinePhResult.networkError(await getCachedReading());
+      return const OnlinePhResult.networkError();
     }
   }
 
@@ -325,9 +315,7 @@ class SoilPhService {
       },
     );
     try {
-      final response = await http
-          .get(uri)
-          .timeout(const Duration(seconds: 30));
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body);
       if (body is! Map<String, dynamic>) return null;
@@ -398,9 +386,6 @@ class SoilPhService {
       source: PhSource.sensor.name,
       fetchedAt: DateTime.now(),
     );
-    developer.log(
-      '[SOIL_PH] sensor reading saved: pH $value',
-      name: 'SoilPh',
-    );
+    developer.log('[SOIL_PH] sensor reading saved: pH $value', name: 'SoilPh');
   }
 }

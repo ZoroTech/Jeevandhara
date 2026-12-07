@@ -44,6 +44,8 @@ class _InputDataScreenState extends State<InputDataScreen>
   PhSource _phSource = PhSource.manual;
   DateTime? _phFetchedAt;
   String? _phLocationName;
+  double? _phLatitude;
+  double? _phLongitude;
 
   final IotNpkService _iotNpkService = IotNpkService();
   StreamSubscription<IotNpkSnapshot>? _iotSubscription;
@@ -1352,31 +1354,13 @@ class _InputDataScreenState extends State<InputDataScreen>
           _phSource = PhSource.online;
           _phFetchedAt = reading.fetchedAt;
           _phLocationName = reading.locationName;
+          _phLatitude = reading.latitude;
+          _phLongitude = reading.longitude;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(localizations.getText('ph_fetch_success')),
             backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
-      // No fresh reading: fall back to the last fetched value when we
-      // have one, and say so.
-      final cached = result.cachedReading;
-      if (cached != null) {
-        setState(() {
-          _phValue = cached.value;
-          _phController.text = cached.value.toStringAsFixed(1);
-          _phSource = PhSource.online;
-          _phFetchedAt = cached.fetchedAt;
-          _phLocationName = cached.locationName;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(localizations.getText('ph_cached_fallback')),
-            backgroundColor: Colors.orange[800],
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1499,7 +1483,11 @@ class _InputDataScreenState extends State<InputDataScreen>
         : ' · ${localizations.getText('ph_fetched')} '
               '${SoilPhService.formatFetchedAt(_phFetchedAt!)}';
     if (_phSource == PhSource.sensor) return '$sourceLabel$fetched';
-    return '$sourceLabel · ISRIC SoilGrids 2.0$fetched';
+    final coordinates = _phLatitude == null || _phLongitude == null
+        ? ''
+        : ' · ${_phLatitude!.toStringAsFixed(4)}, '
+              '${_phLongitude!.toStringAsFixed(4)}';
+    return '$sourceLabel · ISRIC SoilGrids 2.0$fetched$coordinates';
   }
 
   Widget _buildAutomaticWeatherRow(IconData icon, String label) {

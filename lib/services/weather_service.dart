@@ -14,12 +14,14 @@ class WeatherService {
   static const _cachedLatitudeKey = 'weather_location_latitude';
   static const _cachedLongitudeKey = 'weather_location_longitude';
   // Get current location
-  Future<Position?> getCurrentLocation() async {
+  Future<Position?> getCurrentLocation({bool allowCached = true}) async {
+    Future<Position?> fallback() =>
+        allowCached ? _getCachedLocation() : Future<Position?>.value(null);
     try {
       developer.log('[WEATHER] permission status check', name: 'Weather');
       if (!await Geolocator.isLocationServiceEnabled()) {
         developer.log('[WEATHER] location service disabled', name: 'Weather');
-        return _getCachedLocation();
+        return await fallback();
       }
       LocationPermission permission = await Geolocator.checkPermission();
       developer.log(
@@ -33,13 +35,13 @@ class WeatherService {
           name: 'Weather',
         );
         if (permission == LocationPermission.denied) {
-          return _getCachedLocation();
+          return await fallback();
         }
       }
 
       if (permission == LocationPermission.deniedForever) {
         developer.log('[WEATHER] permission denied forever', name: 'Weather');
-        return _getCachedLocation();
+        return await fallback();
       }
 
       final position = await Geolocator.getCurrentPosition(
@@ -51,7 +53,7 @@ class WeatherService {
           '[WEATHER] invalid coordinates: ${position.latitude}, ${position.longitude}',
           name: 'Weather',
         );
-        return _getCachedLocation();
+        return await fallback();
       }
       developer.log(
         '[WEATHER] coordinates: ${position.latitude}, ${position.longitude}',
@@ -63,7 +65,7 @@ class WeatherService {
       return position;
     } catch (e) {
       developer.log('[WEATHER] location error', error: e, name: 'Weather');
-      return _getCachedLocation();
+      return await fallback();
     }
   }
 
