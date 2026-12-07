@@ -169,6 +169,8 @@ class _AdviceScreenState extends State<AdviceScreen>
     final soil = soilData;
     final weather = weatherData;
     if (soil == null || weather == null) return null;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
 
     final nitrogen = soil['nitrogen'];
     final phosphorus = soil['phosphorus'];
@@ -188,9 +190,7 @@ class _AdviceScreenState extends State<AdviceScreen>
     }
 
     final prediction = await _cropMlService.predict(
-      nitrogen: nitrogen!.toDouble(),
-      phosphorus: phosphorus!.toDouble(),
-      potassium: potassium!.toDouble(),
+      userId: user.uid,
       temperature: temperature!.toDouble(),
       humidity: humidity!.toDouble(),
       ph: ph!.toDouble(),
@@ -214,9 +214,9 @@ class _AdviceScreenState extends State<AdviceScreen>
     Use only these supplied values:
     - Selected crop: ${_displayCropName(primaryCrop.crop)}
     - ML model confidence/suitability signal: ${(primaryCrop.probability * 100).toStringAsFixed(1)}%
-    - Nitrogen: ${nitrogen.toDouble()}
-    - Phosphorus: ${phosphorus.toDouble()}
-    - Potassium: ${potassium.toDouble()}
+    - Nitrogen: ${nitrogen!.toDouble()}
+    - Phosphorus: ${phosphorus!.toDouble()}
+    - Potassium: ${potassium!.toDouble()}
     - pH: ${ph.toDouble()}
     - Temperature: ${temperature.toDouble()}°C
     - Humidity: ${humidity.toDouble()}%

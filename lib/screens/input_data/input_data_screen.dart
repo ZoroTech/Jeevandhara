@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../localization/app_localizations.dart';
 import '../../services/soil_data_service.dart';
 import '../../services/soil_ph_service.dart';
+import '../../services/iot_npk_service.dart';
 
 class InputDataScreen extends StatefulWidget {
   const InputDataScreen({super.key});
@@ -42,6 +44,15 @@ class _InputDataScreenState extends State<InputDataScreen>
   PhSource _phSource = PhSource.manual;
   DateTime? _phFetchedAt;
   String? _phLocationName;
+
+  final IotNpkService _iotNpkService = IotNpkService();
+  StreamSubscription<IotNpkSnapshot>? _iotSubscription;
+  Timer? _sensorStatusTimer;
+  IotNpkSnapshot? _sensorSnapshot;
+  bool _manualNpkMode = false;
+  bool _sensorReadingApplied = false;
+  String _npkValueSource = SoilDataService.npkSourceDefault;
+  final Set<String> _manuallyEditedNpkFields = {};
 
   // Value ranges for sliders
   double _phValue = 6.5;
@@ -83,17 +94,152 @@ class _InputDataScreenState extends State<InputDataScreen>
     _loadSavedData();
   }
 
+  void _startIotListener() {
+    if (_iotSubscription != null) return;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    _iotSubscription = _iotNpkService
+        .watchLatest(uid: uid)
+        .listen(
+          (snapshot) {
+            if (!mounted) return;
+            setState(() {
+              _sensorSnapshot = snapshot;
+            });
+            if (IotNpkService.shouldApplySensorReading(
+              manualNpkMode: _manualNpkMode,
+              status: snapshot.status,
+              reading: snapshot.reading,
+            )) {
+              _applySensorReading(snapshot.reading!);
+              _npkValueSource = SoilDataService.npkSourceIotUnverified;
+              _manuallyEditedNpkFields.clear();
+            }
+          },
+          onError: (_) {
+            if (!mounted) return;
+            setState(() {
+              _sensorSnapshot = IotNpkSnapshot(
+                status: IotSensorStatus.error,
+                fieldId: _sensorSnapshot?.fieldId ?? '',
+                reading: null,
+                message: 'Unable to read sensor data.',
+              );
+            });
+          },
+        );
+    _sensorStatusTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!mounted) return;
+      final reading = _sensorSnapshot?.reading;
+      if (reading == null) return;
+      final status = IotNpkService.isFresh(reading.receivedAt)
+          ? IotSensorStatus.connected
+          : IotSensorStatus.stale;
+      setState(() {
+        _sensorSnapshot = _sensorSnapshot!.copyWithStatus(status);
+      });
+    });
+  }
+
+  void _applySensorReading(NpkReading reading) {
+    setState(() {
+      _sensorReadingApplied = true;
+      _nitrogenValue = reading.nitrogen;
+      _phosphorusValue = reading.phosphorus;
+      _potassiumValue = reading.potassium;
+      _nitrogenController.text = reading.nitrogen.toStringAsFixed(0);
+      _phosphorusController.text = reading.phosphorus.toStringAsFixed(0);
+      _potassiumController.text = reading.potassium.toStringAsFixed(0);
+    });
+  }
+
+  void _markNpkManual(String field) {
+    setState(() {
+      _manualNpkMode = true;
+      _manuallyEditedNpkFields.add(field);
+      _npkValueSource = SoilDataService.sourceAfterManualEdit(
+        currentSource: _npkValueSource,
+        editedFields: _manuallyEditedNpkFields,
+      );
+    });
+  }
+
+  void _useSensorReading() {
+    final snapshot = _sensorSnapshot;
+    final reading = snapshot?.reading;
+    if (!IotNpkService.canUseSensorReading(
+      reading: reading,
+      status: snapshot?.status ?? IotSensorStatus.unavailable,
+    )) {
+      if (reading != null) {
+        setState(() {
+          _sensorSnapshot = snapshot!.copyWithStatus(IotSensorStatus.stale);
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sensor reading is stale. Wait for a fresh reading.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _manualNpkMode = false;
+      _npkValueSource = SoilDataService.npkSourceIotUnverified;
+      _manuallyEditedNpkFields.clear();
+    });
+    _applySensorReading(reading!);
+  }
+
   Future<void> _loadSavedData() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) return;
+      final source = await SoilDataService.getNpkSource(userId: user.uid);
+      final unit = await SoilDataService.getNpkUnit(userId: user.uid);
       final data = await SoilDataService.getSoilData(userId: user.uid);
-      if (!mounted || data == null) return;
-      _phValue = data['ph'] ?? _phValue;
-      _moistureValue = data['moisture'] ?? _moistureValue;
-      _nitrogenValue = data['nitrogen'] ?? _nitrogenValue;
-      _phosphorusValue = data['phosphorus'] ?? _phosphorusValue;
-      _potassiumValue = data['potassium'] ?? _potassiumValue;
+      if (!mounted) return;
+
+      final hasSavedNpk =
+          data != null &&
+          (data.containsKey('nitrogen') ||
+              data.containsKey('phosphorus') ||
+              data.containsKey('potassium'));
+      final effectiveSource =
+          source != SoilDataService.npkSourceIotUnverified && unit != null
+          ? SoilDataService.npkSourceIotUnverified
+          : source;
+      _npkValueSource =
+          effectiveSource ??
+          (hasSavedNpk
+              ? SoilDataService.npkSourceManual
+              : SoilDataService.npkSourceDefault);
+      _manualNpkMode = SoilDataService.shouldUseManualNpk(
+        source: effectiveSource,
+        hasSavedNpk: hasSavedNpk,
+      );
+
+      if (source == null && hasSavedNpk) {
+        await SoilDataService.saveNpkSource(
+          userId: user.uid,
+          source: unit == null
+              ? SoilDataService.npkSourceManual
+              : SoilDataService.npkSourceIotUnverified,
+          unit: unit,
+        );
+      }
+
+      if (data != null) {
+        _phValue = data['ph'] ?? _phValue;
+        _moistureValue = data['moisture'] ?? _moistureValue;
+        if (!_sensorReadingApplied) {
+          _nitrogenValue = data['nitrogen'] ?? _nitrogenValue;
+          _phosphorusValue = data['phosphorus'] ?? _phosphorusValue;
+          _potassiumValue = data['potassium'] ?? _potassiumValue;
+        }
+      }
+
       _phSource = PhSource.fromName(
         await SoilDataService.getPhSourceName(userId: user.uid),
       );
@@ -116,6 +262,8 @@ class _InputDataScreenState extends State<InputDataScreen>
           ),
         ),
       );
+    } finally {
+      if (mounted) _startIotListener();
     }
   }
 
@@ -128,6 +276,8 @@ class _InputDataScreenState extends State<InputDataScreen>
 
   @override
   void dispose() {
+    _iotSubscription?.cancel();
+    _sensorStatusTimer?.cancel();
     _animationController.dispose();
     _phController.dispose();
     _nitrogenController.dispose();
@@ -340,6 +490,10 @@ class _InputDataScreenState extends State<InputDataScreen>
                             ),
                           ],
                         ),
+
+                        const SizedBox(height: 16),
+
+                        _buildSensorStatusCard(),
 
                         const SizedBox(height: 16),
 
@@ -636,6 +790,108 @@ class _InputDataScreenState extends State<InputDataScreen>
     );
   }
 
+  Widget _buildSensorStatusCard() {
+    final snapshot = _sensorSnapshot;
+    final status = snapshot?.status ?? IotSensorStatus.loading;
+    final reading = snapshot?.reading;
+
+    final (Color color, IconData icon, String title) = switch (status) {
+      IotSensorStatus.loading => (
+        const Color(0xFF6B7280),
+        Icons.sync,
+        'Loading sensor readings',
+      ),
+      IotSensorStatus.connected => (
+        const Color(0xFF10B981),
+        Icons.sensors,
+        'IoT Sensor Connected',
+      ),
+      IotSensorStatus.stale => (
+        const Color(0xFFF59E0B),
+        Icons.sensors_off,
+        'Sensor Offline',
+      ),
+      IotSensorStatus.unavailable => (
+        const Color(0xFF6B7280),
+        Icons.cloud_off,
+        'Sensor Data Unavailable',
+      ),
+      IotSensorStatus.error => (
+        const Color(0xFFDC2626),
+        Icons.error_outline,
+        'Sensor Connection Error',
+      ),
+    };
+
+    String detail = snapshot?.message ?? 'Receiving Latest Readings';
+    if (reading != null) {
+      final updatedAt = reading.receivedAt ?? reading.measuredAt;
+      if (updatedAt != null) {
+        detail =
+            'Last Updated: ${updatedAt.toLocal().toString().split('.').first}';
+      }
+      if (reading.unit.isNotEmpty) {
+        detail += '  •  Unit: ${reading.unit}';
+      }
+    }
+    if (_manualNpkMode) {
+      detail += '  •  Manual Entry Mode';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detail,
+                  style: GoogleFonts.inter(
+                    fontSize: 10,
+                    color: const Color(0xFF4B5563),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (reading != null)
+            TextButton(
+              onPressed: _useSensorReading,
+              style: TextButton.styleFrom(
+                foregroundColor: color,
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              ),
+              child: const Text(
+                'Use sensor',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCompactInputField(
     String label,
     TextEditingController controller,
@@ -875,6 +1131,7 @@ class _InputDataScreenState extends State<InputDataScreen>
                     max: 100,
                     divisions: 100,
                     onChanged: (newValue) {
+                      _markNpkManual(symbol);
                       onChanged(newValue);
                       HapticFeedback.lightImpact();
                     },
@@ -908,6 +1165,7 @@ class _InputDataScreenState extends State<InputDataScreen>
               return null;
             },
             onChanged: (value) {
+              _markNpkManual(symbol);
               final numValue = double.tryParse(value);
               if (numValue != null && numValue >= 0 && numValue <= 100) {
                 onChanged(numValue);
@@ -991,6 +1249,13 @@ class _InputDataScreenState extends State<InputDataScreen>
         source: _phSource.name,
         fetchedAt: _phFetchedAt ?? DateTime.now(),
         locationName: _phLocationName,
+      );
+      await SoilDataService.saveNpkSource(
+        userId: user.uid,
+        source: _npkValueSource,
+        unit: _npkValueSource == SoilDataService.npkSourceIotUnverified
+            ? _sensorSnapshot?.reading?.unit
+            : null,
       );
 
       // Show success message

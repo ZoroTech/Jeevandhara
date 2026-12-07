@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "firebase --config ../firebase.json emulators:exec --project demo-jeevandhara --only firestore \"node --test --test-concurrency=1 test/firestore_rules.test.cjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0"
+  }
+}

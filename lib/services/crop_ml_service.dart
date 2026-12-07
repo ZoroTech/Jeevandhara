@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:onnxruntime/onnxruntime.dart';
+import 'soil_data_service.dart';
 
 const cropMlFeatureNames = <String>[
   'N',
@@ -66,9 +67,7 @@ class CropProbability {
 
 abstract interface class CropMlPredictor {
   Future<CropPrediction> predict({
-    required double nitrogen,
-    required double phosphorus,
-    required double potassium,
+    required String userId,
     required double temperature,
     required double humidity,
     required double ph,
@@ -110,13 +109,20 @@ class CropMlService implements CropMlPredictor {
 
   @override
   Future<CropPrediction> predict({
-    required double nitrogen,
-    required double phosphorus,
-    required double potassium,
+    required String userId,
     required double temperature,
     required double humidity,
     required double ph,
   }) async {
+    final npk = await SoilDataService.getManualNpkForMl(userId: userId);
+    if (npk == null) {
+      throw const CropMlException(
+        'Crop prediction requires saved manual NPK values.',
+      );
+    }
+    final nitrogen = npk['nitrogen']!;
+    final phosphorus = npk['phosphorus']!;
+    final potassium = npk['potassium']!;
     if (![
       nitrogen,
       phosphorus,

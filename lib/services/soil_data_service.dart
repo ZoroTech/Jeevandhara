@@ -2,6 +2,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
 class SoilDataService {
+  static const String npkSourceManual = 'manual';
+  static const String npkSourceIotUnverified = 'iot-unverified';
+  static const String npkSourceDefault = 'default';
+
+  static bool shouldUseManualNpk({
+    required String? source,
+    required bool hasSavedNpk,
+  }) {
+    return source == npkSourceManual || (source == null && hasSavedNpk);
+  }
+
+  static String sourceAfterManualEdit({
+    required String currentSource,
+    required Set<String> editedFields,
+  }) {
+    const npkFields = {'N', 'P', 'K'};
+    if (currentSource == npkSourceManual ||
+        currentSource == npkSourceDefault ||
+        editedFields.containsAll(npkFields)) {
+      return npkSourceManual;
+    }
+    return npkSourceIotUnverified;
+  }
+
   static const Map<String, List<double>> _ranges = {
     'ph': [4, 9],
     'moisture': [0, 100],
@@ -32,6 +56,64 @@ class SoilDataService {
   static String _phFetchedAtKey(String userId) =>
       'soil_ph_fetched_at_$userId';
   static String _phLocationKey(String userId) => 'soil_ph_location_$userId';
+
+  static String _npkSourceKey(String userId) => 'soil_npk_source_$userId';
+  static String _npkUnitKey(String userId) => 'soil_npk_unit_$userId';
+
+  static Future<void> saveNpkSource({
+    required String userId,
+    required String source,
+    String? unit,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_npkSourceKey(userId), source);
+    if (unit == null) {
+      await prefs.remove(_npkUnitKey(userId));
+    } else {
+      await prefs.setString(_npkUnitKey(userId), unit);
+    }
+  }
+
+  static Future<bool> isNpkMlCompatible({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_npkSourceKey(userId)) == npkSourceManual &&
+        prefs.getString(_npkUnitKey(userId)) == null;
+  }
+
+  static Future<String?> getNpkSource({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_npkSourceKey(userId));
+  }
+
+  static Future<String?> getNpkUnit({required String userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_npkUnitKey(userId));
+  }
+
+  static Future<Map<String, double>?> getManualNpkForMl({
+    required String userId,
+  }) async {
+    if (!await isNpkMlCompatible(userId: userId)) return null;
+    final soilData = await getSoilData(userId: userId);
+    if (soilData == null) return null;
+
+    final nitrogen = soilData['nitrogen'];
+    final phosphorus = soilData['phosphorus'];
+    final potassium = soilData['potassium'];
+    if ([
+      nitrogen,
+      phosphorus,
+      potassium,
+    ].any((value) => value == null || !value.isFinite)) {
+      return null;
+    }
+
+    return {
+      'nitrogen': nitrogen!,
+      'phosphorus': phosphorus!,
+      'potassium': potassium!,
+    };
+  }
 
   // Save soil data
   static Future<void> saveSoilData(
@@ -103,6 +185,8 @@ class SoilDataService {
     await prefs.remove(_phSourceKey(userId));
     await prefs.remove(_phFetchedAtKey(userId));
     await prefs.remove(_phLocationKey(userId));
+    await prefs.remove(_npkSourceKey(userId));
+    await prefs.remove(_npkUnitKey(userId));
   }
 
   /// Stores where the saved pH value came from: 'online', 'sensor' or
