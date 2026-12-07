@@ -262,7 +262,7 @@ class SoilPhService {
     try {
       final response = await http
           .get(uri)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 30));
       developer.log(
         '[SOIL_PH] HTTP status: ${response.statusCode}',
         name: 'SoilPh',
@@ -327,7 +327,7 @@ class SoilPhService {
     try {
       final response = await http
           .get(uri)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body);
       if (body is! Map<String, dynamic>) return null;
